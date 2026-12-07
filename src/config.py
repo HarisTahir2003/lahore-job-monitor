@@ -21,6 +21,7 @@ class Config:
     GOOGLE_SERVICE_ACCOUNT_FILE: str = _env(
         "GOOGLE_SERVICE_ACCOUNT_FILE", "credentials/google_service_account.json"
     )
+    GOOGLE_SERVICE_ACCOUNT_JSON: str = _env("GOOGLE_SERVICE_ACCOUNT_JSON")
 
     GEMINI_API_KEY: str = _env("GEMINI_API_KEY")
     APIFY_TOKEN: str = _env("APIFY_TOKEN")

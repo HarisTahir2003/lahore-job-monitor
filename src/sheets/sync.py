@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import json
 from pathlib import Path
 from typing import Any
 
@@ -132,16 +133,6 @@ def sync_all() -> dict[str, Any]:
         )
         return result
 
-    sa_path = Path(Config.GOOGLE_SERVICE_ACCOUNT_FILE)
-    if not sa_path.is_absolute():
-        sa_path = PROJECT_ROOT / sa_path
-
-    if not sa_path.exists():
-        result["google_sheets_note"] = (
-            f"Service account file not found at {sa_path}; exported local CSVs only."
-        )
-        return result
-
     import gspread
     from google.oauth2.service_account import Credentials
 
@@ -149,7 +140,21 @@ def sync_all() -> dict[str, Any]:
         "https://www.googleapis.com/auth/spreadsheets",
         "https://www.googleapis.com/auth/drive",
     ]
-    creds = Credentials.from_service_account_file(str(sa_path), scopes=scopes)
+
+    if Config.GOOGLE_SERVICE_ACCOUNT_JSON:
+        info = json.loads(Config.GOOGLE_SERVICE_ACCOUNT_JSON)
+        creds = Credentials.from_service_account_info(info, scopes=scopes)
+    else:
+        sa_path = Path(Config.GOOGLE_SERVICE_ACCOUNT_FILE)
+        if not sa_path.is_absolute():
+            sa_path = PROJECT_ROOT / sa_path
+        if not sa_path.exists():
+            result["google_sheets_note"] = (
+                f"Service account file not found at {sa_path} and GOOGLE_SERVICE_ACCOUNT_JSON not set; exported local CSVs only."
+            )
+            return result
+        creds = Credentials.from_service_account_file(str(sa_path), scopes=scopes)
+
     client = gspread.authorize(creds)
     spreadsheet = client.open_by_key(Config.GOOGLE_SHEET_ID)
 
