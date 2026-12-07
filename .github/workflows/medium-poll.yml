@@ -1,0 +1,38 @@
+name: Medium Poll (Custom Career Pages + Rozee + HR Posts)
+
+on:
+  schedule:
+    # Runs every 2 hours at :15 past the hour
+    - cron: "15 */2 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: lahore-job-monitor-medium
+  cancel-in-progress: false
+
+jobs:
+  run-medium-poll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run medium pipeline
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+        run: python scripts/run_pipeline.py --tier medium --min-score 60 --alert-limit 15

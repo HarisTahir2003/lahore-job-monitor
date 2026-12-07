@@ -1,0 +1,49 @@
+name: Weekly Lahore Company Discovery & Enrichment
+
+on:
+  schedule:
+    # Every Sunday at 03:00 UTC (08:00 AM PKT)
+    - cron: "0 3 * * 0"
+  workflow_dispatch:
+    inputs:
+      sources:
+        description: "Comma-separated sources (e.g. curated,osm or curated,osm,apify)"
+        required: false
+        default: "curated,osm"
+        type: string
+      enrich_limit:
+        description: "Max companies to enrich"
+        required: false
+        default: "200"
+        type: string
+
+concurrency:
+  group: lahore-job-monitor-weekly
+  cancel-in-progress: false
+
+jobs:
+  refresh-companies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Discover and enrich Lahore companies
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+        run: |
+          SOURCES="${{ github.event.inputs.sources || 'curated,osm' }}"
+          LIMIT="${{ github.event.inputs.enrich_limit || '200' }}"
+          python scripts/discover_companies.py --sources "$SOURCES" --enrich --enrich-limit "$LIMIT"

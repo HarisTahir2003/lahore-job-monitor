@@ -1,0 +1,186 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from typing import Any
+from urllib.parse import quote_plus
+
+import httpx
+from bs4 import BeautifulSoup
+
+from src.config import Config
+from src.pollers.common import make_dedup_key
+
+USER_AGENT = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+)
+
+ROZEE_QUERIES = [
+    "software engineer",
+    "ai engineer",
+    "associate software engineer",
+    "backend developer",
+    "full stack developer",
+    "machine learning",
+]
+
+
+async def poll_rozee_lahore(queries: list[str] | None = None) -> list[dict[str, Any]]:
+    """
+    Scrapes recent Lahore tech jobs from Rozee.pk (fc/1184 = Lahore city filter).
+    Free, no API key required.
+    """
+    search_queries = queries or ROZEE_QUERIES
+    all_jobs: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+
+    async with httpx.AsyncClient(
+        follow_redirects=True,
+        timeout=httpx.Timeout(15.0, connect=6.0),
+        headers={"User-Agent": USER_AGENT},
+    ) as client:
+        for q in search_queries:
+            # fc/1185 filters to Lahore on Rozee.pk
+            url = f"https://www.rozee.pk/job/jsearch/q/{quote_plus(q)}/fc/1185"
+            try:
+                resp = await client.get(url)
+                if resp.status_code != 200:
+                    continue
+            except Exception as exc:
+                print(f"  [rozee] Query '{q}' failed: {exc}")
+                continue
+
+            found_in_q = 0
+
+            # Rozee embeds structured JSON inside `apResp = {...};` in the HTML
+            ap_match = re.search(r"var\s+apResp\s*=\s*(\{.*?\});", resp.text, re.DOTALL)
+            if ap_match:
+                try:
+                    data = json.loads(ap_match.group(1))
+                    job_list = (data.get("response") or {}).get("jobs") or {}
+                    items = job_list.get("basic", []) + job_list.get("sponsored", [])
+                    for item in items:
+                        jid = str(item.get("jid") or "")
+                        if jid and jid in seen_ids:
+                            continue
+                        if jid:
+                            seen_ids.add(jid)
+                        title = (item.get("title") or "").strip()
+                        company_name = (item.get("company") or "Unknown").strip()
+                        if not title:
+                            continue
+                        perma = (item.get("permaLink") or "").lstrip("/")
+                        job_url = f"https://www.rozee.pk/{perma}" if perma else url
+                        city = (item.get("city") or "Lahore").strip()
+                        if "lahore" not in city.lower() and "remote" not in city.lower():
+                            continue
+                        desc = (item.get("description") or "").strip()
+
+                        all_jobs.append(
+                            {
+                                "company_id": None,
+                                "company_name": company_name,
+                                "dedup_key": make_dedup_key(company_name, title, jid or job_url),
+                                "source": "rozee",
+                                "external_id": jid or None,
+                                "title": title,
+                                "location": f"{city}, Pakistan" if "pakistan" not in city.lower() else city,
+                                "job_url": job_url,
+                                "apply_url": job_url,
+                                "description": desc[:8000],
+                                "posted_at": None,
+                            }
+                        )
+                        found_in_q += 1
+                except Exception:
+                    pass
+
+            # Fallback HTML parser if apResp wasn't present
+            if found_in_q == 0:
+                soup = BeautifulSoup(resp.text, "html.parser")
+                for a in soup.find_all("a", href=re.compile(r"rozee\.pk/.+-jobs-\d+")):
+                    title = a.get_text(" ", strip=True)
+                    href = a.get("href") or ""
+                    if not title or len(title) < 4:
+                        continue
+                    m = re.search(r"-jobs-(\d+)", href)
+                    jid = m.group(1) if m else href
+                    if jid in seen_ids:
+                        continue
+                    seen_ids.add(jid)
+                    all_jobs.append(
+                        {
+                            "company_id": None,
+                            "company_name": "Rozee Employer",
+                            "dedup_key": make_dedup_key("rozee", title, jid),
+                            "source": "rozee",
+                            "external_id": jid,
+                            "title": title,
+                            "location": "Lahore, Pakistan",
+                            "job_url": href,
+                            "apply_url": href,
+                            "description": "",
+                            "posted_at": None,
+                        }
+                    )
+                    found_in_q += 1
+
+            print(f"  [rozee] '{q}' (Lahore) -> {found_in_q} jobs")
+            await asyncio.sleep(0.8)
+
+    return all_jobs
+
+
+async def poll_indeed_pk_lahore(max_items: int = 50) -> list[dict[str, Any]]:
+    """
+    Monitors Indeed Pakistan (Lahore) via Apify (misceres/indeed-scraper) when APIFY_TOKEN is set.
+    """
+    if not Config.APIFY_TOKEN:
+        print("  [skip] APIFY_TOKEN not set in .env; skipping Indeed PK Apify monitor.")
+        return []
+
+    run_url = (
+        "https://api.apify.com/v2/acts/misceres~indeed-scraper/"
+        f"run-sync-get-dataset-items?token={Config.APIFY_TOKEN}"
+    )
+    payload = {
+        "position": "software engineer OR ai engineer OR backend developer",
+        "country": "PK",
+        "location": "Lahore",
+        "maxItems": max_items,
+        "parseCompanyDetails": False,
+        "saveOnlyUniqueItems": True,
+        "followApplyRedirects": False,
+    }
+    async with httpx.AsyncClient(timeout=180.0) as client:
+        resp = await client.post(run_url, json=payload)
+        resp.raise_for_status()
+        items = resp.json()
+
+    jobs: list[dict[str, Any]] = []
+    for item in items:
+        title = (item.get("positionName") or "").strip()
+        company_name = (item.get("company") or "").strip()
+        if not title or not company_name:
+            continue
+        job_url = item.get("url") or ""
+        ext_id = str(item.get("id") or job_url)
+        jobs.append(
+            {
+                "company_id": None,
+                "company_name": company_name,
+                "dedup_key": make_dedup_key(company_name, title, ext_id),
+                "source": "indeed_pk",
+                "external_id": ext_id[:120],
+                "title": title,
+                "location": item.get("location") or "Lahore, Pakistan",
+                "job_url": job_url,
+                "apply_url": item.get("externalApplyLink") or job_url,
+                "description": (item.get("description") or "")[:8000],
+                "posted_at": None,
+            }
+        )
+    print(f"  [indeed_pk] Captured {len(jobs)} Lahore jobs.")
+    return jobs

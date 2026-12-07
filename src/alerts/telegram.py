@@ -1,0 +1,133 @@
+from __future__ import annotations
+
+import asyncio
+import html
+from typing import Any
+from urllib.parse import quote_plus
+
+import httpx
+
+from src.config import Config
+
+
+def _h(val: Any) -> str:
+    return html.escape(str(val or "").strip())
+
+
+def format_job_alert_html(job: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
+    score = int(job.get("resume_match_score") or 0)
+    badge = "🔥" if score >= 85 else ("✅" if score >= 70 else "✨")
+
+    title = _h(job.get("title"))
+    company = _h(job.get("company_name"))
+    location = _h(job.get("location") or "Lahore, Pakistan")
+    source = _h(job.get("source"))
+    yoe = job.get("min_years_exp")
+    yoe_str = "0" if yoe is None else f"{float(yoe):g}"
+    fresh_tag = " • Fresh Grad OK" if job.get("accepts_fresh_grad") else ""
+
+    skills = job.get("key_skills") or []
+    skills_str = ", ".join(_h(s) for s in skills[:6]) if skills else ""
+    summary = _h(job.get("ai_summary") or "")
+    hr_email = (job.get("hr_email") or "").strip()
+    subject = (job.get("suggested_subject") or "").strip()
+    draft = (job.get("cover_email_draft") or "").strip()
+
+    lines = [
+        f"{badge} <b>{score}% Match — {title}</b>",
+        f"🏢 <b>{company}</b>  •  📍 {location}",
+        f"🎯 {yoe_str} YoE{fresh_tag}  •  🔎 <code>{source}</code>",
+    ]
+    if skills_str:
+        lines.append(f"🛠 <b>Skills:</b> {skills_str}")
+    if summary:
+        lines.append(f"\n💡 {summary}")
+    if hr_email:
+        lines.append(f"\n📧 <b>HR Email:</b> <code>{_h(hr_email)}</code>")
+        if subject:
+            lines.append(f"📝 <b>Subject:</b> <code>{_h(subject)}</code>")
+    if draft:
+        lines.append(f"\n✉️ <b>Quick Outreach / Cover Note:</b>\n<i>{_h(draft[:1200])}</i>")
+
+    apply_link = (job.get("apply_url") or job.get("job_url") or "").strip()
+    hm_query = quote_plus(f'("{job.get("company_name", "")}") ("Engineering Manager" OR "Tech Recruiter" OR "Talent Acquisition" OR "HR") Lahore')
+    hm_link = f"https://www.linkedin.com/search/results/people/?keywords={hm_query}"
+
+    buttons = []
+    if apply_link.startswith(("http://", "https://")):
+        buttons.append({"text": "🚀 Apply Now", "url": apply_link})
+    buttons.append({"text": "🔍 Hiring Manager", "url": hm_link})
+
+    reply_markup = {"inline_keyboard": [buttons]} if buttons else None
+    return "\n".join(lines), reply_markup
+
+
+async def send_telegram_message(
+    client: httpx.AsyncClient,
+    text_html: str,
+    reply_markup: dict[str, Any] | None = None,
+) -> bool:
+    token = Config.TELEGRAM_BOT_TOKEN
+    chat_id = Config.TELEGRAM_CHAT_ID
+    if not token or not chat_id:
+        raise RuntimeError(
+            "TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID must be set in .env to send Telegram alerts."
+        )
+
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    payload: dict[str, Any] = {
+        "chat_id": chat_id,
+        "text": text_html,
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+    }
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
+
+    resp = await client.post(url, json=payload)
+    if resp.status_code != 200:
+        print(f"  [telegram error] HTTP {resp.status_code}: {resp.text[:250]}")
+        return False
+    return True
+
+
+async def send_job_alerts(
+    jobs: list[dict[str, Any]], dry_run: bool = False
+) -> list[int]:
+    """Send Telegram alerts for qualified jobs. Returns list of successfully sent job IDs."""
+    if not jobs:
+        return []
+
+    sent_ids: list[int] = []
+    if dry_run:
+        for job in jobs:
+            msg, markup = format_job_alert_html(job)
+            print("=" * 60)
+            print(msg)
+            if markup:
+                btn_str = " | ".join(b["text"] + " -> " + b["url"] for b in markup["inline_keyboard"][0])
+                print(f"[Buttons] {btn_str}")
+            sent_ids.append(job["id"])
+        return sent_ids
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        for job in jobs:
+            msg, markup = format_job_alert_html(job)
+            ok = await send_telegram_message(client, msg, markup)
+            if ok:
+                sent_ids.append(job["id"])
+                print(
+                    f"  [sent] [{job['resume_match_score']}%] {job['title'][:40]} @ {job['company_name']}"
+                )
+            await asyncio.sleep(0.6)
+    return sent_ids
+
+
+async def send_health_alert(message: str) -> bool:
+    """Send a pipeline health/error alert to Telegram."""
+    if not Config.TELEGRAM_BOT_TOKEN or not Config.TELEGRAM_CHAT_ID:
+        return False
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        return await send_telegram_message(
+            client, f"⚠️ <b>Lahore Job Monitor Alert</b>\n{_h(message)}"
+        )

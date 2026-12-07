@@ -1,0 +1,55 @@
+name: Fast Poll (ATS + LinkedIn + AI Filter + Telegram)
+
+on:
+  schedule:
+    # Runs every 30 minutes, 24/7
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: "Run mode: 'fast' (full loop) or 'alerts-only' (test Telegram delivery immediately)"
+        required: true
+        default: "alerts-only"
+        type: choice
+        options:
+          - alerts-only
+          - fast
+      alert_limit:
+        description: "Max Telegram alerts to send in this run"
+        required: false
+        default: "5"
+        type: string
+
+concurrency:
+  group: lahore-job-monitor-fast
+  cancel-in-progress: false
+
+jobs:
+  run-fast-poll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run pipeline
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+        run: |
+          TIER="${{ github.event.inputs.tier || 'fast' }}"
+          LIMIT="${{ github.event.inputs.alert_limit || '15' }}"
+          python scripts/run_pipeline.py --tier "$TIER" --min-score 60 --alert-limit "$LIMIT"
