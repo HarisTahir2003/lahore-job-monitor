@@ -8,17 +8,24 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(PROJECT_ROOT / ".env")
 
 
-class Config:
-    DATABASE_URL: str = os.getenv("DATABASE_URL", "").strip()
-    GOOGLE_SHEET_ID: str = os.getenv("GOOGLE_SHEET_ID", "").strip()
-    GOOGLE_SERVICE_ACCOUNT_FILE: str = os.getenv(
-        "GOOGLE_SERVICE_ACCOUNT_FILE", "credentials/google_service_account.json"
-    ).strip()
+def _env(key: str, default: str = "") -> str:
+    val = os.getenv(key, default).strip()
+    if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+        val = val[1:-1].strip()
+    return val
 
-    GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "").strip()
-    APIFY_TOKEN: str = os.getenv("APIFY_TOKEN", "").strip()
-    TELEGRAM_BOT_TOKEN: str = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-    TELEGRAM_CHAT_ID: str = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+
+class Config:
+    DATABASE_URL: str = _env("DATABASE_URL")
+    GOOGLE_SHEET_ID: str = _env("GOOGLE_SHEET_ID")
+    GOOGLE_SERVICE_ACCOUNT_FILE: str = _env(
+        "GOOGLE_SERVICE_ACCOUNT_FILE", "credentials/google_service_account.json"
+    )
+
+    GEMINI_API_KEY: str = _env("GEMINI_API_KEY")
+    APIFY_TOKEN: str = _env("APIFY_TOKEN")
+    TELEGRAM_BOT_TOKEN: str = _env("TELEGRAM_BOT_TOKEN")
+    TELEGRAM_CHAT_ID: str = _env("TELEGRAM_CHAT_ID")
 
     @classmethod
     def require_database_url(cls) -> str:
