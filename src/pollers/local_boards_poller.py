@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote_plus
 
@@ -25,6 +26,30 @@ ROZEE_QUERIES = [
     "full stack developer",
     "machine learning",
 ]
+
+
+def _parse_rozee_date(item: dict[str, Any]) -> datetime | None:
+    for key in ("created", "created_at", "postedDate", "datePosted", "displayDate", "createdDate"):
+        raw = item.get(key)
+        if not raw or not isinstance(raw, str):
+            continue
+        s = raw.strip()
+        for fmt in (
+            "%Y-%m-%d %H:%M:%S",
+            "%Y-%m-%d",
+            "%b %d, %Y",
+            "%d %b, %Y",
+            "%d %b %Y",
+        ):
+            try:
+                return datetime.strptime(s, fmt).replace(tzinfo=timezone.utc)
+            except ValueError:
+                continue
+        try:
+            return datetime.fromisoformat(s.replace("Z", "+00:00"))
+        except Exception:
+            continue
+    return None
 
 
 async def poll_rozee_lahore(queries: list[str] | None = None) -> list[dict[str, Any]]:
@@ -90,7 +115,7 @@ async def poll_rozee_lahore(queries: list[str] | None = None) -> list[dict[str, 
                                 "job_url": job_url,
                                 "apply_url": job_url,
                                 "description": desc[:8000],
-                                "posted_at": None,
+                                "posted_at": _parse_rozee_date(item),
                             }
                         )
                         found_in_q += 1

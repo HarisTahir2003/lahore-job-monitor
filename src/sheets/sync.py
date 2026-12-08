@@ -26,6 +26,7 @@ COMPANY_HEADERS = [
 JOB_HEADERS = [
     "ID",
     "Date Found",
+    "Posted Date",
     "Company",
     "Role Title",
     "Source",
@@ -60,9 +61,12 @@ def _company_to_row(c: dict[str, Any]) -> list[str]:
 def _job_to_row(j: dict[str, Any]) -> list[str]:
     seen = j.get("first_seen_at")
     seen_str = seen.strftime("%Y-%m-%d %H:%M") if seen else ""
+    posted = j.get("posted_at")
+    posted_str = posted.strftime("%Y-%m-%d") if posted else ""
     return [
         str(j.get("id", "")),
         seen_str,
+        posted_str,
         str(j.get("company_name") or ""),
         str(j.get("title") or ""),
         str(j.get("source") or ""),

@@ -27,6 +27,7 @@ class Config:
     APIFY_TOKEN: str = _env("APIFY_TOKEN")
     TELEGRAM_BOT_TOKEN: str = _env("TELEGRAM_BOT_TOKEN")
     TELEGRAM_CHAT_ID: str = _env("TELEGRAM_CHAT_ID")
+    MAX_JOB_AGE_DAYS: int = int(_env("MAX_JOB_AGE_DAYS", "2") or "2")
 
     @classmethod
     def require_database_url(cls) -> str:

@@ -224,7 +224,7 @@ def fetch_qualified_jobs(min_score: int = 60) -> list[dict[str, Any]]:
             cur.execute(
                 """
                 SELECT
-                    id, first_seen_at, company_name, title, source, location,
+                    id, first_seen_at, posted_at, company_name, title, source, location,
                     min_years_exp, accepts_fresh_grad, resume_match_score,
                     COALESCE(apply_url, job_url, '') AS apply_link,
                     COALESCE(hr_email, '') AS hr_email,
@@ -240,7 +240,10 @@ def fetch_qualified_jobs(min_score: int = 60) -> list[dict[str, Any]]:
             return list(cur.fetchall())
 
 
-def fetch_unnotified_qualified_jobs(min_score: int = 60, limit: int = 25) -> list[dict[str, Any]]:
+def fetch_unnotified_qualified_jobs(
+    min_score: int = 60, limit: int = 25, max_age_days: int | None = None
+) -> list[dict[str, Any]]:
+    days = Config.MAX_JOB_AGE_DAYS if max_age_days is None else max_age_days
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -249,15 +252,17 @@ def fetch_unnotified_qualified_jobs(min_score: int = 60, limit: int = 25) -> lis
                     id, company_name, title, source, location,
                     job_url, apply_url, hr_email, suggested_subject,
                     min_years_exp, accepts_fresh_grad, resume_match_score,
-                    key_skills, ai_summary, cover_email_draft, first_seen_at
+                    key_skills, ai_summary, cover_email_draft,
+                    posted_at, first_seen_at
                 FROM jobs
                 WHERE stage2_status = 'qualified'
                   AND notified_at IS NULL
                   AND COALESCE(resume_match_score, 0) >= %s
+                  AND (posted_at IS NULL OR posted_at >= NOW() - (%s * INTERVAL '1 day'))
                 ORDER BY resume_match_score DESC, first_seen_at DESC
                 LIMIT %s;
                 """,
-                (min_score, limit),
+                (min_score, days, limit),
             )
             return list(cur.fetchall())
 
@@ -432,7 +437,7 @@ def fetch_jobs_for_stage1(limit: int = 1000) -> list[dict[str, Any]]:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT id, company_name, source, title, location, job_url, description
+                SELECT id, company_name, source, title, location, job_url, description, posted_at
                 FROM jobs
                 WHERE stage1_status = 'pending'
                 ORDER BY id ASC

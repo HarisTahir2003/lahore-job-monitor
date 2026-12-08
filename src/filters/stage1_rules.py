@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime, timedelta, timezone
 from typing import Any
+
+from src.config import Config
 
 # Non-Pakistan locations to block (unless Lahore or Pakistan is also mentioned)
 FOREIGN_LOCATION_RE = re.compile(
@@ -57,9 +60,11 @@ ROLE_WORD_RE = re.compile(
 )
 
 
-def evaluate_stage1(job: dict[str, Any]) -> tuple[str, str]:
+def evaluate_stage1(
+    job: dict[str, Any], max_age_days: int | None = None
+) -> tuple[str, str]:
     """
-    Fast, free blocklist-first filter.
+    Fast, free blocklist-first filter + max job age check.
     Returns ('passed', reason) or ('rejected', reason).
     """
     title = (job.get("title") or "").strip()
@@ -68,6 +73,22 @@ def evaluate_stage1(job: dict[str, Any]) -> tuple[str, str]:
 
     if not title:
         return "rejected", "empty_title"
+
+    # 0. Freshness check: drop jobs explicitly posted more than MAX_JOB_AGE_DAYS ago
+    cutoff_days = Config.MAX_JOB_AGE_DAYS if max_age_days is None else max_age_days
+    posted_at = job.get("posted_at")
+    if posted_at is not None and cutoff_days > 0:
+        if isinstance(posted_at, str):
+            try:
+                posted_at = datetime.fromisoformat(posted_at.replace("Z", "+00:00"))
+            except Exception:
+                posted_at = None
+        if isinstance(posted_at, datetime):
+            if posted_at.tzinfo is None:
+                posted_at = posted_at.replace(tzinfo=timezone.utc)
+            age = datetime.now(timezone.utc) - posted_at
+            if age > timedelta(days=cutoff_days):
+                return "rejected", f"too_old:{age.days}d"
 
     # 1. Location check: block explicit foreign / other-city jobs unless Lahore or PK-remote is mentioned
     if location and FOREIGN_LOCATION_RE.search(location):

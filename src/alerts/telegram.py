@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import html
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote_plus
 
@@ -33,10 +34,23 @@ def format_job_alert_html(job: dict[str, Any]) -> tuple[str, dict[str, Any] | No
     subject = (job.get("suggested_subject") or "").strip()
     draft = (job.get("cover_email_draft") or "").strip()
 
+    posted_at = job.get("posted_at")
+    if isinstance(posted_at, datetime):
+        dt = posted_at if posted_at.tzinfo else posted_at.replace(tzinfo=timezone.utc)
+        hours_ago = max(0, int((datetime.now(timezone.utc) - dt).total_seconds() // 3600))
+        if hours_ago < 1:
+            freshness = "Posted <1h ago"
+        elif hours_ago < 48:
+            freshness = f"Posted {hours_ago}h ago"
+        else:
+            freshness = f"Posted {dt.strftime('%b %d')}"
+    else:
+        freshness = "Newly detected"
+
     lines = [
         f"{badge} <b>{score}% Match — {title}</b>",
         f"🏢 <b>{company}</b>  •  📍 {location}",
-        f"🎯 {yoe_str} YoE{fresh_tag}  •  🔎 <code>{source}</code>",
+        f"🎯 {yoe_str} YoE{fresh_tag}  •  🕒 {freshness}  •  🔎 <code>{source}</code>",
     ]
     if skills_str:
         lines.append(f"🛠 <b>Skills:</b> {skills_str}")
