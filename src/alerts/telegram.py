@@ -5,10 +5,24 @@ import html
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote_plus
+from zoneinfo import ZoneInfo
 
 import httpx
 
 from src.config import Config
+
+PKT = ZoneInfo("Asia/Karachi")
+
+
+def is_quiet_hours_pkt(start_hour: int = 23, end_hour: int = 8) -> bool:
+    """
+    Returns True during quiet hours in Pakistan time (default 23:00 -> 08:00 PKT).
+    Jobs found during quiet hours stay unnotified in Neon and are delivered at 8:00 AM PKT.
+    """
+    now_pkt = datetime.now(PKT)
+    if start_hour > end_hour:
+        return now_pkt.hour >= start_hour or now_pkt.hour < end_hour
+    return start_hour <= now_pkt.hour < end_hour
 
 
 def _h(val: Any) -> str:

@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.alerts.telegram import send_job_alerts
+from src.alerts.telegram import is_quiet_hours_pkt, send_job_alerts
 from src.db.connection import (
     fetch_unnotified_qualified_jobs,
     mark_jobs_notified_batch,
@@ -41,7 +41,16 @@ def main() -> None:
         action="store_true",
         help="Skip syncing Google Sheets / CSV exports after sending alerts.",
     )
+    parser.add_argument(
+        "--ignore-quiet-hours",
+        action="store_true",
+        help="Send Telegram alerts even during quiet hours (11 PM - 8 AM PKT).",
+    )
     args = parser.parse_args()
+
+    if not args.dry_run and not args.ignore_quiet_hours and is_quiet_hours_pkt():
+        print("Quiet hours active (11:00 PM - 8:00 AM PKT). Skipping Telegram alerts; jobs stay queued for 8:00 AM.")
+        return
 
     jobs = fetch_unnotified_qualified_jobs(min_score=args.min_score, limit=args.limit)
     print(f"Found {len(jobs)} unnotified qualified jobs (match >= {args.min_score}%).")

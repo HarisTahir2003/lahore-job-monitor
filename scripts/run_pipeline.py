@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.filter_jobs import run_stage1
 from scripts.poll_boards import run_boards_poll
 from scripts.poll_careers import run_career_poll
-from src.alerts.telegram import send_health_alert, send_job_alerts
+from src.alerts.telegram import is_quiet_hours_pkt, send_health_alert, send_job_alerts
 from src.db.connection import (
     fetch_jobs_for_stage2,
     fetch_unnotified_qualified_jobs,
@@ -39,13 +39,16 @@ async def _run_filter_and_alert(
         qualified = sum(1 for r in results if r["stage2_status"] == "qualified")
         print(f"[Stage 2] Done: qualified={qualified}, rejected={len(results) - qualified}")
 
-    jobs = fetch_unnotified_qualified_jobs(min_score=min_score, limit=alert_limit)
-    print(f"\n[Alerts] Sending {len(jobs)} unnotified Telegram alerts (match >= {min_score}%)...")
-    if jobs:
-        sent_ids = await send_job_alerts(jobs, dry_run=False)
-        if sent_ids:
-            mark_jobs_notified_batch(sent_ids)
-            print(f"[Alerts] Marked {len(sent_ids)} jobs as notified in Neon.")
+    if is_quiet_hours_pkt():
+        print("\n[Alerts] Quiet hours active (11:00 PM - 8:00 AM PKT). Skipping Telegram alerts; jobs remain queued for 8:00 AM.")
+    else:
+        jobs = fetch_unnotified_qualified_jobs(min_score=min_score, limit=alert_limit)
+        print(f"\n[Alerts] Sending {len(jobs)} unnotified Telegram alerts (match >= {min_score}%)...")
+        if jobs:
+            sent_ids = await send_job_alerts(jobs, dry_run=False)
+            if sent_ids:
+                mark_jobs_notified_batch(sent_ids)
+                print(f"[Alerts] Marked {len(sent_ids)} jobs as notified in Neon.")
 
     sync_res = sync_all()
     print(f"[Sync] {sync_res['google_sheets_note']}")
