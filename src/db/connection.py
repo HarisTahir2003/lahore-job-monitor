@@ -263,8 +263,9 @@ def fetch_unnotified_qualified_jobs(
                 WHERE stage2_status = 'qualified'
                   AND notified_at IS NULL
                   AND COALESCE(resume_match_score, 0) >= %s
-                  AND (posted_at IS NULL OR posted_at >= NOW() - (%s * INTERVAL '1 day'))
-                ORDER BY resume_match_score DESC, first_seen_at DESC
+                  AND posted_at IS NOT NULL
+                  AND posted_at >= NOW() - (%s * INTERVAL '1 day')
+                ORDER BY posted_at DESC, resume_match_score DESC
                 LIMIT %s;
                 """,
                 (min_score, days, limit),
