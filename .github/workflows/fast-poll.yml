@@ -1,9 +1,7 @@
 name: Fast Poll (ATS + LinkedIn + AI Filter + Telegram)
 
 on:
-  schedule:
-    # Runs every 30 minutes, 24/7
-    - cron: "*/30 * * * *"
+  # Triggered on exact schedule via cron-job.org (workflow_dispatch)
   workflow_dispatch:
     inputs:
       tier:

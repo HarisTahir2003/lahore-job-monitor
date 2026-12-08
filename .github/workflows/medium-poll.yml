@@ -1,9 +1,7 @@
 name: Medium Poll (Custom Career Pages + Rozee + HR Posts)
 
 on:
-  schedule:
-    # Runs every 2 hours at :15 past the hour
-    - cron: "15 */2 * * *"
+  # Triggered on exact schedule via cron-job.org (workflow_dispatch)
   workflow_dispatch:
 
 concurrency:
