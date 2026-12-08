@@ -114,8 +114,21 @@ async def poll_linkedin_hr_posts(max_posts_per_query: int = 20) -> list[dict[str
                     or item.get("authorName")
                     or "Lahore Hiring Post"
                 ).strip()
-                post_url = (item.get("url") or item.get("postUrl") or "").strip()
-                ext_id = str(item.get("urn") or item.get("id") or post_url)
+                post_url = (
+                    item.get("post_url")
+                    or item.get("url")
+                    or item.get("postUrl")
+                    or ""
+                ).strip()
+                ext_id = str(
+                    item.get("full_urn")
+                    or item.get("activity_id")
+                    or item.get("urn")
+                    or item.get("id")
+                    or post_url
+                )
+                if not post_url and ext_id.startswith("urn:li:"):
+                    post_url = f"https://www.linkedin.com/feed/update/{ext_id}"
                 hr_email = extract_hr_email(text)
 
                 first_line = text.splitlines()[0][:90].strip()
