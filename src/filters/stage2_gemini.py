@@ -33,6 +33,8 @@ Analyze the job posting below and return ONLY a valid JSON object matching this 
 {{
   "is_valid_job_posting": boolean,
   "is_tech_role": boolean,
+  "clean_company_name": string (the ACTUAL hiring company name extracted from the post/JD, e.g. "Systems Limited", "CoalDev", "Talentive HR" — NOT the HR recruiter's personal name or a job board aggregator like "JobLagGayi"; fall back to original company only if truly unnamed),
+  "clean_role_title": string (concise, clean job title ONLY, e.g. "Associate Software Engineer", "Junior AI & Full-Stack Engineer" — strip emojis, "[Hiring Post]", "We are hiring", "Details", city names, and hashtags),
   "min_years_exp": number,
   "accepts_fresh_grad": boolean,
   "is_lahore_or_pk_remote": boolean,
@@ -175,11 +177,16 @@ async def evaluate_stage2_batch(
                 status = "rejected"
                 reason = ", ".join(reasons)
 
+            clean_company = (parsed.get("clean_company_name") or "").strip()[:100]
+            clean_title = (parsed.get("clean_role_title") or "").strip()[:120]
+
             results.append(
                 {
                     "id": job["id"],
-                    "company_name": job["company_name"],
-                    "title": job["title"],
+                    "company_name": clean_company or job["company_name"],
+                    "title": clean_title or job["title"],
+                    "clean_company_name": clean_company or None,
+                    "clean_role_title": clean_title or None,
                     "job_url": job.get("job_url"),
                     "description": desc if desc and not job.get("description") else "",
                     "stage2_status": status,

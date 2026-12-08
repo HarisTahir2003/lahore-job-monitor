@@ -549,6 +549,8 @@ def update_stage2_batch(updates: list[dict[str, Any]]) -> None:
                     """
                     UPDATE jobs
                     SET
+                        company_name = COALESCE(NULLIF(%s, ''), company_name),
+                        title = COALESCE(NULLIF(%s, ''), title),
                         description = COALESCE(NULLIF(%s, ''), description),
                         stage2_status = %s,
                         stage2_reason = %s,
@@ -565,6 +567,8 @@ def update_stage2_batch(updates: list[dict[str, Any]]) -> None:
                     WHERE id = %s;
                     """,
                     (
+                        u.get("clean_company_name") or "",
+                        u.get("clean_role_title") or "",
                         u.get("description") or "",
                         u["stage2_status"],
                         u.get("stage2_reason"),
