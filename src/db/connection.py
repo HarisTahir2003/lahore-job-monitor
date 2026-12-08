@@ -218,7 +218,10 @@ def update_enrichments_batch(rows: list[dict[str, Any]]) -> None:
         conn.commit()
 
 
-def fetch_qualified_jobs(min_score: int = 60) -> list[dict[str, Any]]:
+def fetch_qualified_jobs(
+    min_score: int = 60, max_age_days: int | None = None
+) -> list[dict[str, Any]]:
+    days = Config.MAX_JOB_AGE_DAYS if max_age_days is None else max_age_days
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -233,9 +236,11 @@ def fetch_qualified_jobs(min_score: int = 60) -> list[dict[str, Any]]:
                 FROM jobs
                 WHERE stage2_status = 'qualified'
                   AND COALESCE(resume_match_score, 0) >= %s
-                ORDER BY first_seen_at DESC, resume_match_score DESC;
+                  AND posted_at IS NOT NULL
+                  AND posted_at >= NOW() - (%s * INTERVAL '1 day')
+                ORDER BY posted_at DESC, resume_match_score DESC;
                 """,
-                (min_score,),
+                (min_score, days),
             )
             return list(cur.fetchall())
 
