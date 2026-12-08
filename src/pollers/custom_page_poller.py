@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import re
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
@@ -81,6 +82,13 @@ def _extract_custom_jobs(
         seen_urls.add(full_url)
         hash_parts.append(f"{title}|{full_url}")
 
+        # If this company was ALREADY crawled before (last_checked_at is set),
+        # any newly appearing job link wasn't there on the previous poll -> treat as freshly posted!
+        # On the first baseline crawl (last_checked_at is None), leave posted_at=None so old links don't spam.
+        inferred_posted_at = (
+            datetime.now(timezone.utc) if company.get("last_checked_at") is not None else None
+        )
+
         jobs.append(
             {
                 "company_id": company["id"],
@@ -93,7 +101,7 @@ def _extract_custom_jobs(
                 "job_url": full_url,
                 "apply_url": full_url,
                 "description": "",
-                "posted_at": None,
+                "posted_at": inferred_posted_at,
             }
         )
 

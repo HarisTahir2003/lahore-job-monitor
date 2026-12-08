@@ -27,7 +27,7 @@ async def _run_filter_and_alert(
     stage2_limit: int = 25,
     min_score: int = 60,
     alert_limit: int = 15,
-    delay: float = 1.2,
+    delay: float = 4.5,
 ) -> None:
     run_stage1(limit=2000)
 

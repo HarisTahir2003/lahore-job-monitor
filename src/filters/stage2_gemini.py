@@ -97,7 +97,7 @@ async def _call_gemini(client: httpx.AsyncClient, job: dict[str, Any], desc: str
                 resp = await client.post(url, json=payload)
                 if resp.status_code == 429:
                     last_err = f"429 rate-limited on {model}"
-                    wait = 6.0 * (attempt + 1)
+                    wait = 15.0 * (attempt + 1)
                     await asyncio.sleep(wait)
                     continue
                 if resp.status_code == 404:
@@ -120,7 +120,7 @@ async def _call_gemini(client: httpx.AsyncClient, job: dict[str, Any], desc: str
 
 
 async def evaluate_stage2_batch(
-    jobs: list[dict[str, Any]], delay_seconds: float = 1.0
+    jobs: list[dict[str, Any]], delay_seconds: float = 4.5
 ) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
 

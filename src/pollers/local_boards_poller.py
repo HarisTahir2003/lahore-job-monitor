@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import quote_plus
 
@@ -27,34 +27,74 @@ ROZEE_QUERIES = [
     "machine learning",
 ]
 
+RELATIVE_DAYS_RE = re.compile(r"(\d+)\+?\s*day", re.IGNORECASE)
+RELATIVE_HOURS_RE = re.compile(r"(\d+)\+?\s*hour", re.IGNORECASE)
+
+
+def _parse_flexible_date(raw: Any) -> datetime | None:
+    if not raw:
+        return None
+    if isinstance(raw, (int, float)):
+        ts = raw / 1000.0 if raw > 1e12 else float(raw)
+        try:
+            return datetime.fromtimestamp(ts, tz=timezone.utc)
+        except Exception:
+            return None
+    if not isinstance(raw, str):
+        return None
+
+    s = raw.strip()
+    low = s.lower()
+    now = datetime.now(timezone.utc)
+
+    if any(tok in low for tok in ("just posted", "today", "just now", "minutes ago", "minute ago")):
+        return now
+    if "yesterday" in low:
+        return now - timedelta(days=1)
+    m_hr = RELATIVE_HOURS_RE.search(low)
+    if m_hr:
+        return now - timedelta(hours=int(m_hr.group(1)))
+    m_day = RELATIVE_DAYS_RE.search(low)
+    if m_day:
+        return now - timedelta(days=int(m_day.group(1)))
+
+    for fmt in (
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d",
+        "%b %d, %Y",
+        "%d %b, %Y",
+        "%d %b %Y",
+    ):
+        try:
+            return datetime.strptime(s, fmt).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except Exception:
+        return None
+
 
 def _parse_rozee_date(item: dict[str, Any]) -> datetime | None:
     for key in ("created", "created_at", "postedDate", "datePosted", "displayDate", "createdDate"):
-        raw = item.get(key)
-        if not raw or not isinstance(raw, str):
-            continue
-        s = raw.strip()
-        for fmt in (
-            "%Y-%m-%d %H:%M:%S",
-            "%Y-%m-%d",
-            "%b %d, %Y",
-            "%d %b, %Y",
-            "%d %b %Y",
-        ):
-            try:
-                return datetime.strptime(s, fmt).replace(tzinfo=timezone.utc)
-            except ValueError:
-                continue
-        try:
-            return datetime.fromisoformat(s.replace("Z", "+00:00"))
-        except Exception:
-            continue
+        dt = _parse_flexible_date(item.get(key))
+        if dt:
+            return dt
+    return None
+
+
+def _parse_indeed_date(item: dict[str, Any]) -> datetime | None:
+    for key in ("postingDateParsed", "postedAt", "datePosted", "createdAt", "date"):
+        dt = _parse_flexible_date(item.get(key))
+        if dt:
+            return dt
     return None
 
 
 async def poll_rozee_lahore(queries: list[str] | None = None) -> list[dict[str, Any]]:
     """
-    Scrapes recent Lahore tech jobs from Rozee.pk (fc/1184 = Lahore city filter).
+    Scrapes recent Lahore tech jobs from Rozee.pk (fc/1185 = Lahore city filter).
     Free, no API key required.
     """
     search_queries = queries or ROZEE_QUERIES
@@ -158,9 +198,10 @@ async def poll_rozee_lahore(queries: list[str] | None = None) -> list[dict[str, 
     return all_jobs
 
 
-async def poll_indeed_pk_lahore(max_items: int = 50) -> list[dict[str, Any]]:
+async def poll_indeed_pk_lahore(max_items: int = 40) -> list[dict[str, Any]]:
     """
-    Monitors Indeed Pakistan (Lahore) via Apify (misceres/indeed-scraper) when APIFY_TOKEN is set.
+    Monitors Indeed Pakistan (Lahore) posted within MAX_JOB_AGE_DAYS via Apify
+    (misceres/indeed-scraper) when APIFY_TOKEN is set.
     """
     if not Config.APIFY_TOKEN:
         print("  [skip] APIFY_TOKEN not set in .env; skipping Indeed PK Apify monitor.")
@@ -170,10 +211,12 @@ async def poll_indeed_pk_lahore(max_items: int = 50) -> list[dict[str, Any]]:
         "https://api.apify.com/v2/acts/misceres~indeed-scraper/"
         f"run-sync-get-dataset-items?token={Config.APIFY_TOKEN}"
     )
+    max_days = max(1, Config.MAX_JOB_AGE_DAYS)
     payload = {
-        "position": "software engineer OR ai engineer OR backend developer",
+        "position": "software engineer OR ai engineer OR backend developer OR associate software engineer",
         "country": "PK",
         "location": "Lahore",
+        "fromage": str(max_days),
         "maxItems": max_items,
         "parseCompanyDetails": False,
         "saveOnlyUniqueItems": True,
@@ -192,6 +235,8 @@ async def poll_indeed_pk_lahore(max_items: int = 50) -> list[dict[str, Any]]:
             continue
         job_url = item.get("url") or ""
         ext_id = str(item.get("id") or job_url)
+        # Parse Indeed's exact date (or fall back to NOW since we strictly filtered fromage=2)
+        posted_at = _parse_indeed_date(item) or datetime.now(timezone.utc)
         jobs.append(
             {
                 "company_id": None,
@@ -204,8 +249,8 @@ async def poll_indeed_pk_lahore(max_items: int = 50) -> list[dict[str, Any]]:
                 "job_url": job_url,
                 "apply_url": item.get("externalApplyLink") or job_url,
                 "description": (item.get("description") or "")[:8000],
-                "posted_at": None,
+                "posted_at": posted_at,
             }
         )
-    print(f"  [indeed_pk] Captured {len(jobs)} Lahore jobs.")
+    print(f"  [indeed_pk] Captured {len(jobs)} Lahore jobs (last {max_days}d).")
     return jobs

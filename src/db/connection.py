@@ -226,18 +226,28 @@ def fetch_qualified_jobs(
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT
-                    id, first_seen_at, posted_at, company_name, title, source, location,
-                    min_years_exp, accepts_fresh_grad, resume_match_score,
-                    COALESCE(apply_url, job_url, '') AS apply_link,
-                    COALESCE(hr_email, '') AS hr_email,
-                    COALESCE(ai_summary, '') AS ai_summary,
-                    application_status
-                FROM jobs
-                WHERE stage2_status = 'qualified'
-                  AND COALESCE(resume_match_score, 0) >= %s
-                  AND posted_at IS NOT NULL
-                  AND posted_at >= NOW() - (%s * INTERVAL '1 day')
+                SELECT * FROM (
+                    SELECT DISTINCT ON (
+                        LOWER(REGEXP_REPLACE(company_name, '[^a-zA-Z0-9]+', '', 'g')),
+                        LOWER(REGEXP_REPLACE(title, '[^a-zA-Z0-9]+', '', 'g'))
+                    )
+                        id, first_seen_at, posted_at, company_name, title, source, location,
+                        min_years_exp, accepts_fresh_grad, resume_match_score,
+                        COALESCE(apply_url, job_url, '') AS apply_link,
+                        COALESCE(hr_email, '') AS hr_email,
+                        COALESCE(ai_summary, '') AS ai_summary,
+                        application_status
+                    FROM jobs
+                    WHERE stage2_status = 'qualified'
+                      AND COALESCE(resume_match_score, 0) >= %s
+                      AND posted_at IS NOT NULL
+                      AND posted_at >= NOW() - (%s * INTERVAL '1 day')
+                    ORDER BY
+                        LOWER(REGEXP_REPLACE(company_name, '[^a-zA-Z0-9]+', '', 'g')),
+                        LOWER(REGEXP_REPLACE(title, '[^a-zA-Z0-9]+', '', 'g')),
+                        resume_match_score DESC,
+                        posted_at DESC
+                ) deduped
                 ORDER BY posted_at DESC, resume_match_score DESC;
                 """,
                 (min_score, days),
@@ -253,24 +263,56 @@ def fetch_unnotified_qualified_jobs(
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT
-                    id, company_name, title, source, location,
-                    job_url, apply_url, hr_email, suggested_subject,
-                    min_years_exp, accepts_fresh_grad, resume_match_score,
-                    key_skills, ai_summary, cover_email_draft,
-                    posted_at, first_seen_at
-                FROM jobs
-                WHERE stage2_status = 'qualified'
-                  AND notified_at IS NULL
-                  AND COALESCE(resume_match_score, 0) >= %s
-                  AND posted_at IS NOT NULL
-                  AND posted_at >= NOW() - (%s * INTERVAL '1 day')
+                SELECT * FROM (
+                    SELECT DISTINCT ON (
+                        LOWER(REGEXP_REPLACE(j.company_name, '[^a-zA-Z0-9]+', '', 'g')),
+                        LOWER(REGEXP_REPLACE(j.title, '[^a-zA-Z0-9]+', '', 'g'))
+                    )
+                        j.id, j.company_name, j.title, j.source, j.location,
+                        j.job_url, j.apply_url, j.hr_email, j.suggested_subject,
+                        j.min_years_exp, j.accepts_fresh_grad, j.resume_match_score,
+                        j.key_skills, j.ai_summary, j.cover_email_draft,
+                        j.posted_at, j.first_seen_at
+                    FROM jobs j
+                    WHERE j.stage2_status = 'qualified'
+                      AND j.notified_at IS NULL
+                      AND COALESCE(j.resume_match_score, 0) >= %s
+                      AND j.posted_at IS NOT NULL
+                      AND j.posted_at >= NOW() - (%s * INTERVAL '1 day')
+                      AND NOT EXISTS (
+                          SELECT 1 FROM jobs prev
+                          WHERE prev.notified_at IS NOT NULL
+                            AND prev.notified_at >= NOW() - INTERVAL '7 days'
+                            AND LOWER(REGEXP_REPLACE(prev.company_name, '[^a-zA-Z0-9]+', '', 'g'))
+                                = LOWER(REGEXP_REPLACE(j.company_name, '[^a-zA-Z0-9]+', '', 'g'))
+                            AND LOWER(REGEXP_REPLACE(prev.title, '[^a-zA-Z0-9]+', '', 'g'))
+                                = LOWER(REGEXP_REPLACE(j.title, '[^a-zA-Z0-9]+', '', 'g'))
+                      )
+                    ORDER BY
+                        LOWER(REGEXP_REPLACE(j.company_name, '[^a-zA-Z0-9]+', '', 'g')),
+                        LOWER(REGEXP_REPLACE(j.title, '[^a-zA-Z0-9]+', '', 'g')),
+                        j.resume_match_score DESC,
+                        j.posted_at DESC
+                ) deduped
                 ORDER BY posted_at DESC, resume_match_score DESC
                 LIMIT %s;
                 """,
                 (min_score, days, limit),
             )
             return list(cur.fetchall())
+
+
+def update_application_statuses_batch(statuses: dict[int, str]) -> None:
+    if not statuses:
+        return
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            for job_id, status in statuses.items():
+                cur.execute(
+                    "UPDATE jobs SET application_status = %s WHERE id = %s;",
+                    (status, job_id),
+                )
+        conn.commit()
 
 
 def mark_jobs_notified_batch(job_ids: list[int]) -> None:
@@ -334,7 +376,7 @@ def fetch_companies_for_polling(mode: str = "all", limit: int = 500) -> list[dic
                 f"""
                 SELECT
                     id, name, domain, website_url, careers_url,
-                    ats_provider, ats_slug, last_careers_hash, tier
+                    ats_provider, ats_slug, last_careers_hash, last_checked_at, tier
                 FROM companies
                 WHERE is_active = TRUE AND ({where})
                 ORDER BY tier ASC, id ASC

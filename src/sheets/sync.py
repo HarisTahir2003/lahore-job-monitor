@@ -6,7 +6,11 @@ from pathlib import Path
 from typing import Any
 
 from src.config import Config, PROJECT_ROOT
-from src.db.connection import fetch_all_companies, fetch_qualified_jobs
+from src.db.connection import (
+    fetch_all_companies,
+    fetch_qualified_jobs,
+    update_application_statuses_batch,
+)
 
 COMPANY_HEADERS = [
     "ID",
@@ -117,21 +121,66 @@ def _sync_worksheet(spreadsheet: Any, title: str, headers: list[str], rows: list
     ws.update(range_name="A1", values=payload, value_input_option="USER_ENTERED")
 
 
+def _preserve_sheet_statuses(spreadsheet: Any, jobs: list[dict[str, Any]]) -> None:
+    """
+    Read user-edited Status values (e.g. Applied, Interview, Rejected) from the
+    existing Matched Jobs worksheet before overwriting, and sync them back to Neon.
+    """
+    import gspread
+
+    try:
+        ws = spreadsheet.worksheet("Matched Jobs")
+    except gspread.WorksheetNotFound:
+        return
+
+    existing_rows = ws.get_all_values()
+    if len(existing_rows) < 2:
+        return
+
+    headers = existing_rows[0]
+    try:
+        id_idx = headers.index("ID")
+        status_idx = headers.index("Status")
+    except ValueError:
+        return
+
+    sheet_statuses: dict[int, str] = {}
+    for row in existing_rows[1:]:
+        if len(row) <= max(id_idx, status_idx):
+            continue
+        raw_id = row[id_idx].strip()
+        raw_status = row[status_idx].strip()
+        if raw_id.isdigit() and raw_status and raw_status != "New":
+            sheet_statuses[int(raw_id)] = raw_status
+
+    if not sheet_statuses:
+        return
+
+    # Persist user edits back into Neon and reflect in outgoing rows
+    update_application_statuses_batch(sheet_statuses)
+    for j in jobs:
+        jid = int(j["id"])
+        if jid in sheet_statuses:
+            j["application_status"] = sheet_statuses[jid]
+
+
 def sync_all() -> dict[str, Any]:
     companies = fetch_all_companies()
     jobs = fetch_qualified_jobs()
-    companies_csv, jobs_csv = export_csv_backups(companies, jobs)
 
     result: dict[str, Any] = {
         "companies_count": len(companies),
         "jobs_count": len(jobs),
-        "companies_csv": str(companies_csv),
-        "jobs_csv": str(jobs_csv),
+        "companies_csv": "",
+        "jobs_csv": "",
         "google_sheets_synced": False,
         "google_sheets_note": "",
     }
 
     if not Config.GOOGLE_SHEET_ID:
+        companies_csv, jobs_csv = export_csv_backups(companies, jobs)
+        result["companies_csv"] = str(companies_csv)
+        result["jobs_csv"] = str(jobs_csv)
         result["google_sheets_note"] = (
             "GOOGLE_SHEET_ID not set in .env; exported local CSVs only."
         )
@@ -153,6 +202,9 @@ def sync_all() -> dict[str, Any]:
         if not sa_path.is_absolute():
             sa_path = PROJECT_ROOT / sa_path
         if not sa_path.exists():
+            companies_csv, jobs_csv = export_csv_backups(companies, jobs)
+            result["companies_csv"] = str(companies_csv)
+            result["jobs_csv"] = str(jobs_csv)
             result["google_sheets_note"] = (
                 f"Service account file not found at {sa_path} and GOOGLE_SERVICE_ACCOUNT_JSON not set; exported local CSVs only."
             )
@@ -161,6 +213,13 @@ def sync_all() -> dict[str, Any]:
 
     client = gspread.authorize(creds)
     spreadsheet = client.open_by_key(Config.GOOGLE_SHEET_ID)
+
+    # Preserve any Status edits the user made in Google Sheets before updating
+    _preserve_sheet_statuses(spreadsheet, jobs)
+
+    companies_csv, jobs_csv = export_csv_backups(companies, jobs)
+    result["companies_csv"] = str(companies_csv)
+    result["jobs_csv"] = str(jobs_csv)
 
     _sync_worksheet(
         spreadsheet,

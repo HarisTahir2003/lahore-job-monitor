@@ -27,7 +27,7 @@ LAHORE_OR_PK_REMOTE_RE = re.compile(
 # Clearly non-tech roles (blocklist-first so creative tech titles like
 # "Forward Deployed Engineer", "Applied AI", "Founding Engineer" are NEVER missed)
 NON_TECH_TITLE_RE = re.compile(
-    r"\b(account executive|sales development|sales representative|sales manager|"
+    r"\b(account executive|sales development|sales representative|sales manager|sales intern|"
     r"business development|bde\b|bda\b|lead generation|recruiter|talent acquisition|"
     r"human resources|\bhr\b|people operations|general counsel|legal counsel|attorney|"
     r"accountant|accounting|bookkeeper|finance manager|financial analyst|tax\b|"
@@ -41,12 +41,14 @@ NON_TECH_TITLE_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Clearly senior / management titles (above 0-1 YoE)
+# Clearly senior / management titles (above 0-1 YoE).
+# NOTE: Negative lookbehind ensures ranges like "(0-2 Years)" or "(1-2 Years)" are NOT blocked!
 SENIOR_TITLE_RE = re.compile(
-    r"\b(senior|sr\.?|staff|principal|lead\b|team lead|tech lead|manager|"
+    r"\b(senior|sr\.?|staff|principal|principle|lead\b|team lead|tech lead|manager|"
     r"director|vp\b|vice president|head of|chief|cto\b|cio\b|architect|"
     r"distinguished|fellow|mid[\s-]?to[\s-]?senior|mid[\s-]?level|"
-    r"ii\b|iii\b|iv\b|v\b|level\s*[2-9]|l[3-9]\b|[2-9]\+?\s*years?)\b",
+    r"ii\b|iii\b|iv\b|v\b|level\s*[2-9]|l[3-9]\b|"
+    r"(?<!0-)(?<!0–)(?<!0 - )(?<!0 to )(?<!1-)(?<!1–)(?<!1 - )(?<!1 to )[2-9]\+?\s*years?)\b",
     re.IGNORECASE,
 )
 
@@ -58,6 +60,8 @@ ROLE_WORD_RE = re.compile(
     r"administrator|technician|researcher|fellow|mto\b|operator|support|designer)\b",
     re.IGNORECASE,
 )
+
+POST_PREFIX_RE = re.compile(r"^\[(?:HR|Hiring)\s+Post\]\s*", re.IGNORECASE)
 
 
 def evaluate_stage1(
@@ -73,6 +77,9 @@ def evaluate_stage1(
 
     if not title:
         return "rejected", "empty_title"
+
+    # Strip our own [Hiring Post] / [HR Post] tag before running title regexes
+    clean_title = POST_PREFIX_RE.sub("", title).strip()
 
     # 0. Freshness check: drop jobs explicitly posted more than MAX_JOB_AGE_DAYS ago
     cutoff_days = Config.MAX_JOB_AGE_DAYS if max_age_days is None else max_age_days
@@ -96,15 +103,15 @@ def evaluate_stage1(
             return "rejected", f"non_lahore_location:{location[:40]}"
 
     # 2. Custom career page sanity check: drop marketing/nav links that contain no role word
-    if source == "career_page:custom" and not ROLE_WORD_RE.search(title):
+    if source == "career_page:custom" and not ROLE_WORD_RE.search(clean_title):
         return "rejected", "custom_page_non_job_link"
 
     # 3. Block clearly non-tech titles
-    if NON_TECH_TITLE_RE.search(title):
+    if NON_TECH_TITLE_RE.search(clean_title):
         return "rejected", "non_tech_title"
 
     # 4. Block clearly senior / mid-to-senior / management titles
-    if SENIOR_TITLE_RE.search(title):
+    if SENIOR_TITLE_RE.search(clean_title):
         return "rejected", "senior_or_mid_title"
 
     return "passed", "passed_stage1"

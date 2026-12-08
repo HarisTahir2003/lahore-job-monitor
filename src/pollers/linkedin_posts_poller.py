@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
@@ -28,6 +28,45 @@ def extract_hr_email(text: str) -> str | None:
         if not any(bad in lower for bad in ("example.com", "noreply", "no-reply")):
             return m
     return None
+
+
+def _parse_post_timestamp(item: dict[str, Any]) -> datetime:
+    """
+    Parse posted_at across Apify actor response shapes (ISO string, epoch ms/s,
+    or nested dict like {'date': '...', 'timestamp': ...}).
+    Falls back to NOW (UTC) because we strictly query date_filter='past-24h'.
+    """
+    candidates = [
+        item.get("posted_at"),
+        item.get("postedAt"),
+        item.get("created_at"),
+        item.get("createdAt"),
+        item.get("date"),
+    ]
+    for raw in candidates:
+        if not raw:
+            continue
+        if isinstance(raw, dict):
+            raw = raw.get("timestamp") or raw.get("date") or raw.get("iso")
+        if isinstance(raw, (int, float)):
+            ts = raw / 1000.0 if raw > 1e12 else float(raw)
+            try:
+                return datetime.fromtimestamp(ts, tz=timezone.utc)
+            except Exception:
+                continue
+        if isinstance(raw, str):
+            s = raw.strip()
+            for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+                try:
+                    return datetime.strptime(s[:19], fmt).replace(tzinfo=timezone.utc)
+                except ValueError:
+                    continue
+            try:
+                dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+                return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+            except Exception:
+                continue
+    return datetime.now(timezone.utc)
 
 
 async def poll_linkedin_hr_posts(max_posts_per_query: int = 20) -> list[dict[str, Any]]:
@@ -80,15 +119,9 @@ async def poll_linkedin_hr_posts(max_posts_per_query: int = 20) -> list[dict[str
                 hr_email = extract_hr_email(text)
 
                 first_line = text.splitlines()[0][:90].strip()
-                title = f"[HR Post] {first_line}"
-
-                posted_at = None
-                raw_date = item.get("posted_at") or item.get("postedAt")
-                if isinstance(raw_date, str):
-                    try:
-                        posted_at = datetime.fromisoformat(raw_date.replace("Z", "+00:00"))
-                    except Exception:
-                        posted_at = None
+                # IMPORTANT: Never include "HR" in the prefix so Stage 1 doesn't misclassify it
+                title = f"[Hiring Post] {first_line}"
+                posted_at = _parse_post_timestamp(item)
 
                 all_jobs.append(
                     {
@@ -107,5 +140,5 @@ async def poll_linkedin_hr_posts(max_posts_per_query: int = 20) -> list[dict[str
                     }
                 )
 
-    print(f"  [linkedin_posts] Captured {len(all_jobs)} Lahore HR hiring posts.")
+    print(f"  [linkedin_posts] Captured {len(all_jobs)} Lahore hiring posts.")
     return all_jobs

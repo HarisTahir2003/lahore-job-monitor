@@ -76,8 +76,8 @@ def main() -> None:
     parser.add_argument(
         "--delay",
         type=float,
-        default=1.0,
-        help="Seconds between Gemini API calls to stay cleanly within free-tier RPM (default: 1.0).",
+        default=4.5,
+        help="Seconds between Gemini API calls to stay safely under 15 RPM free-tier limit (default: 4.5).",
     )
     args = parser.parse_args()
 
