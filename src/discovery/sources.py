@@ -170,10 +170,7 @@ def fetch_apify_google_maps_lahore(
         return []
 
     search_queries = queries or APIFY_GMAPS_QUERIES
-    run_url = (
-        "https://api.apify.com/v2/acts/compass~crawler-google-places/"
-        f"run-sync-get-dataset-items?token={Config.APIFY_TOKEN}"
-    )
+    run_url = "https://api.apify.com/v2/acts/compass~crawler-google-places/run-sync-get-dataset-items"
     payload = {
         "searchStringsArray": search_queries,
         "locationQuery": "Lahore, Punjab, Pakistan",
@@ -186,7 +183,12 @@ def fetch_apify_google_maps_lahore(
         f"  [apify] Running Google Maps discovery for {len(search_queries)} Lahore queries "
         f"(up to {max_per_query} each)..."
     )
-    resp = httpx.post(run_url, json=payload, timeout=300.0)
+    resp = httpx.post(
+        run_url,
+        json=payload,
+        headers={"Authorization": f"Bearer {Config.APIFY_TOKEN}"},
+        timeout=300.0,
+    )
     resp.raise_for_status()
     items = resp.json()
 

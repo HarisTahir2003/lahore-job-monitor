@@ -145,17 +145,17 @@ async def _poll_linkedin_apify(hours: int = 24, queries: list[str] | None = None
         for q in search_queries
     ]
 
-    run_url = (
-        "https://api.apify.com/v2/acts/curious_coder~linkedin-jobs-scraper/"
-        f"run-sync-get-dataset-items?token={Config.APIFY_TOKEN}"
-    )
+    run_url = "https://api.apify.com/v2/acts/curious_coder~linkedin-jobs-scraper/run-sync-get-dataset-items"
     payload = {
         "urls": urls,
         "scrapeCompany": False,
         "count": 100,
     }
     print(f"  [linkedin_apify] Scraping {len(urls)} Lahore LinkedIn job searches via Apify...")
-    async with httpx.AsyncClient(timeout=240.0) as client:
+    async with httpx.AsyncClient(
+        timeout=240.0,
+        headers={"Authorization": f"Bearer {Config.APIFY_TOKEN}"},
+    ) as client:
         resp = await client.post(run_url, json=payload)
         resp.raise_for_status()
         items = resp.json()

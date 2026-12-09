@@ -79,13 +79,13 @@ async def poll_linkedin_hr_posts(max_posts_per_query: int = 20) -> list[dict[str
         print("  [skip] APIFY_TOKEN not set in .env; skipping LinkedIn HR Posts monitor.")
         return []
 
-    run_url = (
-        "https://api.apify.com/v2/acts/apimaestro~linkedin-posts-search-scraper-no-cookies/"
-        f"run-sync-get-dataset-items?token={Config.APIFY_TOKEN}"
-    )
+    run_url = "https://api.apify.com/v2/acts/apimaestro~linkedin-posts-search-scraper-no-cookies/run-sync-get-dataset-items"
 
     all_jobs: list[dict[str, Any]] = []
-    async with httpx.AsyncClient(timeout=180.0) as client:
+    async with httpx.AsyncClient(
+        timeout=180.0,
+        headers={"Authorization": f"Bearer {Config.APIFY_TOKEN}"},
+    ) as client:
         for q in LAHORE_HR_POST_QUERIES:
             payload = {
                 "keyword": q,
@@ -95,6 +95,9 @@ async def poll_linkedin_hr_posts(max_posts_per_query: int = 20) -> list[dict[str
             }
             try:
                 resp = await client.post(run_url, json=payload)
+                if resp.status_code in (402, 403):
+                    print(f"  [warn] LinkedIn Posts Apify skipped (HTTP {resp.status_code} — monthly Apify credit limit reached).")
+                    break
                 if resp.status_code >= 400:
                     print(f"  [warn] LinkedIn Posts Apify query failed ({resp.status_code}) for: {q}")
                     continue

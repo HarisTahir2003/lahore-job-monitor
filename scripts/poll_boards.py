@@ -36,19 +36,31 @@ async def run_boards_poll(sources: set[str], hours: int = 24) -> dict[str, int]:
 
     if "linkedin_jobs" in sources:
         print(f"Polling LinkedIn Jobs (Lahore, last {hours}h)...")
-        all_jobs.extend(await poll_linkedin_jobs(hours=hours))
+        try:
+            all_jobs.extend(await poll_linkedin_jobs(hours=hours))
+        except Exception as exc:
+            print(f"  [warn] linkedin_jobs failed ({exc}); continuing.")
 
     if "linkedin_posts" in sources:
         print("\nPolling LinkedIn HR Hiring Posts (Lahore)...")
-        all_jobs.extend(await poll_linkedin_hr_posts())
+        try:
+            all_jobs.extend(await poll_linkedin_hr_posts())
+        except Exception as exc:
+            print(f"  [warn] linkedin_posts failed ({exc}); continuing.")
 
     if "rozee" in sources:
         print("\nPolling Rozee.pk (Lahore tech jobs)...")
-        all_jobs.extend(await poll_rozee_lahore())
+        try:
+            all_jobs.extend(await poll_rozee_lahore())
+        except Exception as exc:
+            print(f"  [warn] rozee failed ({exc}); continuing.")
 
     if "indeed" in sources:
         print("\nPolling Indeed Pakistan (Lahore)...")
-        all_jobs.extend(await poll_indeed_pk_lahore())
+        try:
+            all_jobs.extend(await poll_indeed_pk_lahore())
+        except Exception as exc:
+            print(f"  [warn] indeed failed ({exc}); continuing.")
 
     _attach_known_company_ids(all_jobs)
     submitted, inserted = upsert_jobs_batch(all_jobs)

@@ -207,10 +207,8 @@ async def poll_indeed_pk_lahore(max_items: int = 40) -> list[dict[str, Any]]:
         print("  [skip] APIFY_TOKEN not set in .env; skipping Indeed PK Apify monitor.")
         return []
 
-    run_url = (
-        "https://api.apify.com/v2/acts/misceres~indeed-scraper/"
-        f"run-sync-get-dataset-items?token={Config.APIFY_TOKEN}"
-    )
+    run_url = "https://api.apify.com/v2/acts/misceres~indeed-scraper/run-sync-get-dataset-items"
+    headers = {"Authorization": f"Bearer {Config.APIFY_TOKEN}"}
     max_days = max(1, Config.MAX_JOB_AGE_DAYS)
     payload = {
         "position": "software engineer OR ai engineer OR backend developer OR associate software engineer",
@@ -222,10 +220,17 @@ async def poll_indeed_pk_lahore(max_items: int = 40) -> list[dict[str, Any]]:
         "saveOnlyUniqueItems": True,
         "followApplyRedirects": False,
     }
-    async with httpx.AsyncClient(timeout=180.0) as client:
-        resp = await client.post(run_url, json=payload)
-        resp.raise_for_status()
-        items = resp.json()
+    async with httpx.AsyncClient(timeout=180.0, headers=headers) as client:
+        try:
+            resp = await client.post(run_url, json=payload)
+            if resp.status_code in (402, 403):
+                print(f"  [warn] Indeed PK Apify skipped (HTTP {resp.status_code} — monthly Apify credit limit reached).")
+                return []
+            resp.raise_for_status()
+            items = resp.json()
+        except Exception as exc:
+            print(f"  [warn] Indeed PK Apify failed ({exc}); continuing with other sources.")
+            return []
 
     jobs: list[dict[str, Any]] = []
     for item in items:
