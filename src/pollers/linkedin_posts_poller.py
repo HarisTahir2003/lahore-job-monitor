@@ -11,13 +11,11 @@ from src.pollers.common import make_dedup_key
 
 EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}")
 
-# Informal Lahore HR hiring post search queries
+# Consolidated 2 Boolean Lahore hiring-post queries (cuts Apify cost by 60%
+# while covering all Software, ASE, Full Stack, Backend, AI, ML, GenAI, and Forward Deployed roles)
 LAHORE_HR_POST_QUERIES = [
-    '"hiring" "Lahore" "Associate Software Engineer"',
-    '"hiring" "Lahore" "AI Engineer"',
-    '"hiring" "Lahore" "Software Engineer" "fresh graduate"',
-    '"hiring" "Lahore" "Backend" ("junior" OR "0-1" OR "fresh")',
-    '"hiring" "Lahore" ("Full Stack" OR "ML Engineer" OR "GenAI")',
+    '"hiring" "Lahore" ("Associate Software Engineer" OR "Software Engineer" OR "Full Stack" OR "Backend" OR "Fresh Graduate" OR "Junior Developer")',
+    '"hiring" "Lahore" ("AI Engineer" OR "ML Engineer" OR "Machine Learning" OR "GenAI" OR "Agentic AI" OR "Forward Deployed" OR "AI Intern")',
 ]
 
 
@@ -69,7 +67,7 @@ def _parse_post_timestamp(item: dict[str, Any]) -> datetime:
     return datetime.now(timezone.utc)
 
 
-async def poll_linkedin_hr_posts(max_posts_per_query: int = 20) -> list[dict[str, Any]]:
+async def poll_linkedin_hr_posts(max_posts_per_query: int = 25) -> list[dict[str, Any]]:
     """
     Monitors informal Lahore HR & company hiring posts on LinkedIn via Apify
     (e.g., 'We are hiring Associate Software Engineers in Lahore! Send CV to hr@...').

@@ -65,16 +65,16 @@ async def run_tier(tier: str, min_score: int = 60, alert_limit: int = 15) -> Non
         return
 
     if tier == "fast":
-        print("=== FAST LOOP: ATS Career Pages + Recent LinkedIn Jobs ===")
+        print("=== FAST LOOP: ATS Career Pages + Recent LinkedIn Jobs (last 4h) ===")
         await run_career_poll(mode="ats", limit=500)
-        await run_boards_poll(sources={"linkedin_jobs"}, hours=2)
+        await run_boards_poll(sources={"linkedin_jobs"}, hours=4)
         await _run_filter_and_alert(stage2_limit=25, min_score=min_score, alert_limit=alert_limit)
         return
 
     if tier == "medium":
-        print("=== MEDIUM LOOP: Custom Career Pages + Rozee.pk + LinkedIn HR Posts + Indeed PK ===")
+        print("=== MEDIUM LOOP: Custom Career Pages + Rozee.pk + LinkedIn Hiring Posts ===")
         await run_career_poll(mode="custom", limit=500)
-        await run_boards_poll(sources={"rozee", "linkedin_posts", "indeed"}, hours=6)
+        await run_boards_poll(sources={"rozee", "linkedin_posts"}, hours=12)
         await _run_filter_and_alert(stage2_limit=35, min_score=min_score, alert_limit=alert_limit)
         return
 
