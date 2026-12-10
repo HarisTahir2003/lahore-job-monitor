@@ -271,7 +271,7 @@ def fetch_unnotified_qualified_jobs(
                         j.id, j.company_name, j.title, j.source, j.location,
                         j.job_url, j.apply_url, j.hr_email, j.suggested_subject,
                         j.min_years_exp, j.accepts_fresh_grad, j.resume_match_score,
-                        j.key_skills, j.ai_summary, j.cover_email_draft,
+                        j.key_skills, j.ai_summary, j.recruiter_note, j.cover_email_draft,
                         j.posted_at, j.first_seen_at
                     FROM jobs j
                     WHERE j.stage2_status = 'qualified'
@@ -563,6 +563,7 @@ def update_stage2_batch(updates: list[dict[str, Any]]) -> None:
                         ai_summary = %s,
                         hr_email = COALESCE(%s, hr_email),
                         suggested_subject = COALESCE(%s, suggested_subject),
+                        recruiter_note = %s,
                         cover_email_draft = %s
                     WHERE id = %s;
                     """,
@@ -581,6 +582,7 @@ def update_stage2_batch(updates: list[dict[str, Any]]) -> None:
                         u.get("ai_summary"),
                         u.get("hr_email"),
                         u.get("suggested_subject"),
+                        u.get("recruiter_note"),
                         u.get("cover_email_draft"),
                         u["id"],
                     ),

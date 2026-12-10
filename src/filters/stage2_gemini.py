@@ -43,7 +43,8 @@ Analyze the job posting below and return ONLY a valid JSON object matching this 
   "ai_summary": string (1 crisp sentence: what the role does and why it fits or does not fit),
   "hr_email": string or null,
   "suggested_subject": string or null,
-  "cover_email_draft": string or null (if qualified, write a concise 3-4 line tailored application email/DM from Haris; else null)
+  "recruiter_note": string or null (if qualified, write a LinkedIn connection-request note STRICTLY UNDER 190 CHARACTERS total so it fits LinkedIn's 200-char limit! Start with "Hi [Name], I just applied for the <role> role at <company>." Focus ONLY on 1 concrete thing Haris practically built/shipped and WHERE — e.g., "built a production voice AI CV bot at Rozee.pk", "shipped an enterprise inventory platform at Power Zone that cut mismatches 98%", "built a 97%-accurate speech ML classifier at Cleft Lip Hospital", or "built a live multi-tenant AI compliance SaaS (CertGuard)". NEVER list tech stacks, frameworks, or API names! End with "Would love to connect!"; else null),
+  "cover_email_draft": string or null (if qualified, write a concise 3-4 line tailored application email/follow-up from Haris focusing on what he practically built and where rather than listing tech stacks; else null)
 }}
 
 STRICT EVALUATION RULES:
@@ -179,6 +180,9 @@ async def evaluate_stage2_batch(
 
             clean_company = (parsed.get("clean_company_name") or "").strip()[:100]
             clean_title = (parsed.get("clean_role_title") or "").strip()[:120]
+            raw_note = (parsed.get("recruiter_note") or "").strip()
+            if len(raw_note) > 195:
+                raw_note = raw_note[:192].rsplit(" ", 1)[0].rstrip(".,;:") + "..."
 
             results.append(
                 {
@@ -200,6 +204,7 @@ async def evaluate_stage2_batch(
                     "ai_summary": (parsed.get("ai_summary") or "")[:500],
                     "hr_email": parsed.get("hr_email") or job.get("hr_email"),
                     "suggested_subject": parsed.get("suggested_subject"),
+                    "recruiter_note": raw_note if status == "qualified" and raw_note else None,
                     "cover_email_draft": parsed.get("cover_email_draft") if status == "qualified" else None,
                 }
             )

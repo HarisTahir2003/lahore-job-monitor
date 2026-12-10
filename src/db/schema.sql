@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     resume_match_score      SMALLINT,
     key_skills              TEXT[],
     ai_summary              TEXT,
+    recruiter_note          TEXT,
     cover_email_draft       TEXT,
 
     -- Notification & tracking

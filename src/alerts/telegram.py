@@ -46,6 +46,7 @@ def format_job_alert_html(job: dict[str, Any]) -> tuple[str, dict[str, Any] | No
     summary = _h(job.get("ai_summary") or "")
     hr_email = (job.get("hr_email") or "").strip()
     subject = (job.get("suggested_subject") or "").strip()
+    recruiter_note = (job.get("recruiter_note") or "").strip()
     draft = (job.get("cover_email_draft") or "").strip()
 
     posted_at = job.get("posted_at")
@@ -74,8 +75,13 @@ def format_job_alert_html(job: dict[str, Any]) -> tuple[str, dict[str, Any] | No
         lines.append(f"\n📧 <b>HR Email:</b> <code>{_h(hr_email)}</code>")
         if subject:
             lines.append(f"📝 <b>Subject:</b> <code>{_h(subject)}</code>")
-    if draft:
-        lines.append(f"\n✉️ <b>Quick Outreach / Cover Note:</b>\n<i>{_h(draft[:1200])}</i>")
+    if recruiter_note:
+        lines.append(
+            f"\n🤝 <b>Recruiter Note ({len(recruiter_note)}/200 chars — click to copy):</b>\n"
+            f"<code>{_h(recruiter_note)}</code>"
+        )
+    if draft and hr_email:
+        lines.append(f"\n✉️ <b>Email Cover Note:</b>\n<i>{_h(draft[:1000])}</i>")
 
     apply_link = (job.get("apply_url") or job.get("job_url") or "").strip()
     hm_query = quote_plus(f'("{job.get("company_name", "")}") ("Engineering Manager" OR "Tech Recruiter" OR "Talent Acquisition" OR "HR") Lahore')
