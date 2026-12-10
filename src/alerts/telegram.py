@@ -100,17 +100,20 @@ async def send_telegram_message(
     client: httpx.AsyncClient,
     text_html: str,
     reply_markup: dict[str, Any] | None = None,
+    *,
+    bot_token: str | None = None,
+    chat_id: str | None = None,
 ) -> bool:
-    token = Config.TELEGRAM_BOT_TOKEN
-    chat_id = Config.TELEGRAM_CHAT_ID
-    if not token or not chat_id:
+    token = (bot_token or Config.TELEGRAM_BOT_TOKEN).strip()
+    target_chat = (chat_id or Config.TELEGRAM_CHAT_ID).strip()
+    if not token or not target_chat:
         raise RuntimeError(
             "TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID must be set in .env to send Telegram alerts."
         )
 
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     payload: dict[str, Any] = {
-        "chat_id": chat_id,
+        "chat_id": target_chat,
         "text": text_html,
         "parse_mode": "HTML",
         "disable_web_page_preview": True,
@@ -144,6 +147,8 @@ async def send_job_alerts(
             sent_ids.append(job["id"])
         return sent_ids
 
+    has_secondary = bool(Config.TELEGRAM_BOT_TOKEN_2 and Config.TELEGRAM_CHAT_ID_2)
+
     async with httpx.AsyncClient(timeout=15.0) as client:
         for job in jobs:
             msg, markup = format_job_alert_html(job)
@@ -153,6 +158,18 @@ async def send_job_alerts(
                 print(
                     f"  [sent] [{job['resume_match_score']}%] {job['title'][:40]} @ {job['company_name']}"
                 )
+            # Isolated best-effort forward to secondary Telegram recipient (never affects primary)
+            if has_secondary:
+                try:
+                    await send_telegram_message(
+                        client,
+                        msg,
+                        markup,
+                        bot_token=Config.TELEGRAM_BOT_TOKEN_2,
+                        chat_id=Config.TELEGRAM_CHAT_ID_2,
+                    )
+                except Exception as exc:
+                    print(f"  [telegram secondary warn] {exc}")
             await asyncio.sleep(0.6)
     return sent_ids
 
